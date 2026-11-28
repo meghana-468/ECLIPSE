@@ -1261,19 +1261,22 @@ class FinalAdventure:
         self._text(objectives.get(self.stage, ''), 128, self.font_small, (255, 225, 160))
 
     def draw_earth_landing(self):
-        """Animate a controlled Earth re-entry and vertical rocket touchdown."""
+        """Earth-return landing, paced like the Level 1 Moon descent."""
         self.screen.fill((3, 5, 18))
-        t = self.landing_timer
-        cx = self.WIDTH // 2
 
-        # Space and distant stars.
+        # Space backdrop and distant stars.
         for sx, sy, radius in self.stars:
             pygame.draw.circle(self.screen, (165, 195, 245), (sx, sy), radius)
 
-        # Earth grows as the rocket approaches the atmosphere.
-        approach = min(max(t / 4.8, 0.0), 1.0)
+        t = self.landing_timer
+        approach = min(t / 4.8, 1.0)
+        descent = max(0.0, min((t - 0.2) / 7.3, 1.0))
+        cx = self.WIDTH // 2
         earth_radius = int(55 + approach * 430)
-        earth_cy = int(self.HEIGHT + 190 - approach * 100)
+        earth_cy = int(HEIGHT + 190 - approach * 100)
+
+        # Earth grows into view during the approach, just as the Moon does
+        # in Level 1. The blue atmosphere remains visible behind the surface.
         pygame.draw.circle(self.screen, (22, 75, 165), (cx, earth_cy), earth_radius)
         pygame.draw.ellipse(
             self.screen, (53, 157, 91),
@@ -1287,18 +1290,16 @@ class FinalAdventure:
         )
         pygame.draw.circle(self.screen, (92, 205, 255), (cx, earth_cy), earth_radius, 4)
 
-        # Re-entry streaks taper off as the atmosphere becomes denser.
+        # Re-entry streaks stop as the rocket reaches the landing zone.
         if t < 5.2:
-            streak_strength = max(0.0, 1.0 - t / 5.2)
             for i in range(12):
                 sx = (i * 127 + int(t * 240)) % self.WIDTH
                 sy = (i * 71 + int(t * 330)) % self.HEIGHT
-                pygame.draw.line(
-                    self.screen, (65, 100, 155),
-                    (sx, sy), (sx - 11, sy + 25), max(1, int(2 * streak_strength))
-                )
+                pygame.draw.line(self.screen, (65, 100, 155),
+                                 (sx, sy), (sx - 11, sy + 25), 1)
 
-        # Asteroids remain visible while the player steers around them.
+        # Keep the asteroid field active during the approach, then clear it
+        # before the final controlled descent.
         for rock in self.landing_asteroids:
             rx, ry, r = int(rock['x']), int(rock['y']), rock['r']
             pygame.draw.circle(self.screen, (78, 76, 91), (rx, ry), r)
@@ -1307,15 +1308,15 @@ class FinalAdventure:
             pygame.draw.circle(self.screen, (42, 43, 57),
                                (rx + r // 3, ry + r // 4), max(3, r // 5))
 
-        # A grounded landscape and landing pad rise into view.
-        ground_progress = max(0.0, min((t - 4.0) / 2.0, 1.0))
-        ground_y = min(self.HEIGHT - 75, int(self.HEIGHT + 100 - ground_progress * 145))
-        pad_y = ground_y - 3
+        # A clear Earth ground/horizon comes up beneath the rocket.
+        ground_y = int(self.HEIGHT + 100 - max(0.0, min((t - 4.0) / 2.0, 1.0)) * 145)
+        ground_y = min(self.HEIGHT - 75, ground_y)
         if t >= 4.0:
             pygame.draw.rect(self.screen, (30, 78, 48),
                              (0, ground_y, self.WIDTH, self.HEIGHT - ground_y))
             pygame.draw.rect(self.screen, (80, 155, 78),
                              (0, ground_y, self.WIDTH, 8))
+            # Distant green hills make the landing clearly take place on Earth.
             pygame.draw.ellipse(self.screen, (43, 105, 62),
                                 (-120, ground_y - 48, 440, 100))
             pygame.draw.ellipse(self.screen, (51, 122, 68),
@@ -1323,6 +1324,9 @@ class FinalAdventure:
             pygame.draw.ellipse(self.screen, (43, 105, 62),
                                 (730, ground_y - 42, 420, 90))
 
+        # Wide landing pad placed directly on the ground.
+        pad_y = ground_y - 3
+        if t >= 4.0:
             pad = pygame.Rect(cx - 170, pad_y - 3, 340, 24)
             pygame.draw.rect(self.screen, (28, 38, 56), pad, border_radius=6)
             pygame.draw.rect(self.screen, (115, 145, 158), pad, 2, border_radius=6)
@@ -1333,56 +1337,29 @@ class FinalAdventure:
                 pygame.draw.line(self.screen, (220, 180, 85),
                                  (px, pad.top + 12), (px + 18, pad.top + 12), 2)
 
-        # Controlled approach: come in at a shallow angle, align over the pad,
-        # then straighten and descend slowly for a vertical landing.
-        descent = max(0.0, min((t - 0.2) / 7.3, 1.0))
-        eased = 1.0 - (1.0 - descent) * (1.0 - descent)
+        # The rocket uses the same upright, bottom-anchored drawing and
+        # steady easing descent as Level 1's Moon landing.
+        ship_scale = 25.0
+        ship_x = int(self.landing_x)
         start_bottom = -300.0
         target_bottom = float(pad_y - 2)
+        eased = 1.0 - (1.0 - descent) * (1.0 - descent)
         ship_bottom = int(start_bottom + (target_bottom - start_bottom) * eased)
-        align_progress = max(0.0, min((t - 4.8) / 2.2, 1.0))
-        align_eased = align_progress * align_progress * (3.0 - 2.0 * align_progress)
-        ship_x = int(self.landing_x + (cx - self.landing_x) * align_eased)
-        tilt = 24.0 * (1.0 - align_eased)
         landed = t >= 7.5
         if landed:
-            ship_x = cx
             ship_bottom = int(target_bottom)
-            tilt = 0.0
 
-        # Render the existing rocket onto a transparent surface, then rotate
-        # it slightly during approach. A zero-degree tilt is upright at touchdown.
-        ship_scale = 25.0
-        ship_canvas = pygame.Surface((340, 390), pygame.SRCALPHA)
-        draw_ship(ship_canvas, 170, 285, ship_scale,
-                  flame=0.0 if landed else random.uniform(0.85, 1.0),
-                  hatch=1.0, pilot=True)
-        rotated_ship = pygame.transform.rotate(ship_canvas, tilt)
-        ship_rect = rotated_ship.get_rect(
-            center=(ship_x, int(ship_bottom - 90))
-        )
-        self.screen.blit(rotated_ship, ship_rect)
+        flame = 1.0 if not landed else 0.0
+        draw_ship(self.screen, ship_x, ship_bottom, ship_scale,
+                  flame=flame * random.uniform(0.9, 1.15), hatch=1.0, pilot=True)
 
-        # Landing legs and dust appear only after touchdown.
+        # Dust puffs spread along the pad after the rocket touches down.
         if landed:
-            leg_color = (190, 200, 215)
-            pygame.draw.line(self.screen, leg_color,
-                             (ship_x - 22, ship_bottom - 13),
-                             (ship_x - 48, ship_bottom - 2), 4)
-            pygame.draw.line(self.screen, leg_color,
-                             (ship_x + 22, ship_bottom - 13),
-                             (ship_x + 48, ship_bottom - 2), 4)
-            pygame.draw.line(self.screen, (235, 190, 95),
-                             (ship_x - 55, ship_bottom - 2),
-                             (ship_x - 39, ship_bottom - 2), 4)
-            pygame.draw.line(self.screen, (235, 190, 95),
-                             (ship_x + 39, ship_bottom - 2),
-                             (ship_x + 55, ship_bottom - 2), 4)
             pulse = 8 + int(abs(math.sin(t * 5.0)) * 10)
             pygame.draw.ellipse(self.screen, (155, 170, 155),
-                                (ship_x - 100 - pulse, pad_y - 7, 65 + pulse, 16))
+                                (ship_x - 95 - pulse, pad_y - 7, 65 + pulse, 16))
             pygame.draw.ellipse(self.screen, (155, 170, 155),
-                                (ship_x + 35, pad_y - 7, 65 + pulse, 16))
+                                (ship_x + 30, pad_y - 7, 65 + pulse, 16))
 
         if t < 0.8:
             headline = 'LEAVING MARS — EARTH RETURN'
@@ -1391,11 +1368,12 @@ class FinalAdventure:
             headline = 'EARTH APPROACH'
             subline = 'Steer with A / D or LEFT / RIGHT to avoid asteroids'
         elif t < 7.5:
-            headline = 'CONTROLLED FINAL DESCENT'
-            subline = 'Rocket aligning with the landing pad and slowing down'
+            headline = 'FINAL DESCENT'
+            subline = 'Rocket descending toward the Earth landing ground'
         else:
             headline = 'TOUCHDOWN!'
-            subline = 'Landing legs deployed — rocket safely on Earth'
+            subline = 'Rocket is fully landed upright on Earth ground'
+
         self._text(headline, 36, self.font_large,
                    (255, 190, 120) if t < 4.0 else (125, 225, 255))
         self._text(subline, 76, self.font_small, (240, 245, 255))
